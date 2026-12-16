@@ -199,7 +199,6 @@ main{position:relative;z-index:1;max-width:820px;margin:0 auto;padding:0 16px 60
   <div id="resultBox" class="hide">
     <p class="sub" style="margin:0">You're the Secret Santa for</p>
     <div class="result" id="resultName"></div>
-    <p class="tiny" id="trioNote"></p>
     <p class="tiny">Don't tell anyone! 🤫</p>
     <button class="btn-red" id="backBtn" type="button" style="margin-top:10px">Done · pass to the next person 👉</button>
   </div>
@@ -267,7 +266,7 @@ main{position:relative;z-index:1;max-width:820px;margin:0 auto;padding:0 16px 60
     </form>
     <p class="msg" id="addMsg"></p>
     <p class="tiny hide" id="pinNote">🔑 Give each person their PIN privately. They need it to open their gift. PINs stay the same when you reshuffle or edit pairs.</p>
-    <p class="tiny">☑️ Tick names and use <b>Family</b> so family members never get each other. Use <b>Pair</b> on a name to fix who they get (it stays fixed when you reshuffle).</p>
+    <p class="tiny">☑️ Tick names and use <b>Family</b> so family members never get each other. Use <b>Gives to</b> on a name to fix who they give a gift to (it stays fixed when you reshuffle).</p>
     <ul class="list" id="list"></ul>
     <div class="tools hide" id="famTools">
       <b id="selCount"></b>
@@ -280,16 +279,16 @@ main{position:relative;z-index:1;max-width:820px;margin:0 auto;padding:0 16px 60
       <span class="count" id="count"></span>
       <button class="btn-ghost" id="clearBtn" type="button" style="min-height:40px;padding:6px 14px;font-size:14px">Remove all</button>
     </div>
-    <div class="warn hide" id="ruleWarn">👪 Some current pairs break your family or fixed-pair settings. Tap <b>Reshuffle pairs</b> to fix them (fixed pairs stay, everyone else is reshuffled).</div>
+    <div class="warn hide" id="ruleWarn">👪 The current draw breaks your rules (same family, a fixed pick, or two people who get each other). Tap <b>Reshuffle pairs</b> to fix it (fixed picks stay, everyone else is reshuffled).</div>
     <div class="warn hide" id="changed">✏️ The names changed. Tap the button below to make a <b>new link</b>. The old link will stop matching.</div>
     <button class="btn-gold" id="makeBtn" type="button" style="width:100%;margin-top:18px;min-height:56px;font-size:18px">🎁 Make pairs and get the link</button>
-    <p class="tiny" style="text-align:center">Pairs are random. If A gets C, C gets A. Families are kept apart.</p>
+    <p class="tiny" style="text-align:center">Everyone gives one gift and gets one gift from someone else. If A gets C, C gets someone other than A. Families are kept apart.</p>
 
     <div id="pairsWrap" class="hide">
       <div class="divider"></div>
-      <div class="top"><p class="lab" style="margin:10px 0 0">Results (pairs)</p>
+      <div class="top"><p class="lab" style="margin:10px 0 0">Results (who gives to whom)</p>
         <button class="btn-ghost" id="togglePairs" type="button" style="min-height:40px;padding:6px 14px;font-size:14px">👀 Show</button></div>
-      <p class="tiny">Don't open this if you're playing too 😉. To change someone's result, pick a new name from their dropdown. Their old partner is re-paired automatically, so nobody is picked twice.</p>
+      <p class="tiny">Don't open this if you're playing too 😉. To change someone's result, pick a new name from their dropdown. The person who was giving to that name takes over their old pick, so everyone still gives one gift and gets one.</p>
       <div id="pairs" class="hide"></div>
       <p class="msg" id="pairMsg"></p>
     </div>
@@ -435,7 +434,6 @@ $('gift').onclick=()=>{
     g.classList.remove('shake');g.classList.add('open');$('tapHint').classList.add('hide');
     const t=game.to[chosen];
     $('resultName').textContent=game.names[t]+' 🎁';
-    $('trioNote').textContent=game.to[t]!==chosen?'(There\'s an odd number of people, so you\'re in a group of 3.)':'';
     $('resultBox').classList.remove('hide');confetti();
   },950);
 };
@@ -445,40 +443,34 @@ $('backBtn').onclick=()=>{renderPick();window.scrollTo({top:0,behavior:'smooth'}
 // meta.fam: {normName: "Family 1"}, meta.fix: {normName: partnerName}
 function makeGame(list,meta){
   const names=list.slice().sort((a,b)=>a.localeCompare(b)),n=names.length;
+  if(n<3)return {error:'You need at least 3 names, so nobody gives to and gets from the same person.'};
   const fam=names.map(x=>meta.fam[norm(x)]||'');
-  const can=(i,j)=>i!==j&&(!fam[i]||fam[i]!==fam[j]);
-  const to=Array(n).fill(-1);
-  names.forEach((x,i)=>{
-    const p=meta.fix[norm(x)];if(!p)return;
-    const j=names.findIndex(y=>norm(y)===norm(p));
-    if(j>=0&&j!==i&&can(i,j)&&norm(meta.fix[norm(names[j])]||'')===norm(x)){to[i]=j;to[j]=i}
-  });
-  const rest=names.map((_,i)=>i).filter(i=>to[i]<0);
-  if(rest.length===1)return {error:names[rest[0]]+' has nobody left to pair with. Remove a fixed pair or add another name.'};
+  const idx=x=>names.findIndex(y=>norm(y)===norm(x));
+  const fixed=names.map(x=>{const p=meta.fix[norm(x)];const j=p?idx(p):-1;return j});
+  const ok=(i,j)=>i!==j&&(!fam[i]||fam[i]!==fam[j]);
   for(let attempt=0;attempt<300;attempt++){
-    const t=to.slice();let pool=shuffle(rest);
-    if(pool.length%2){
-      let trio=null;
-      for(let k=0;k<60&&!trio;k++){const [a,b,c]=shuffle(pool);if(can(a,b)&&can(b,c)&&can(a,c))trio=[a,b,c]}
-      if(!trio)continue;
-      t[trio[0]]=trio[1];t[trio[1]]=trio[2];t[trio[2]]=trio[0];
-      pool=pool.filter(x=>!trio.includes(x));
-    }
+    const to=Array(n).fill(-1),taken=new Set();
+    let good=true;
+    names.forEach((_,i)=>{const j=fixed[i];if(j>=0&&good){if(!ok(i,j)||taken.has(j))good=false;else{to[i]=j;taken.add(j)}}});
+    if(!good)break;
     let steps=0;
-    const match=set=>{
-      if(!set.length)return true;
-      if(++steps>20000)return false;
-      let best=null,opts=null;
-      for(const x of set){const o=set.filter(y=>can(x,y));if(!opts||o.length<opts.length){best=x;opts=o}}
-      for(const y of shuffle(opts)){
-        t[best]=y;t[y]=best;
-        if(match(set.filter(z=>z!==best&&z!==y)))return true;
+    const opts=i=>names.map((_,j)=>j).filter(j=>!taken.has(j)&&ok(i,j)&&to[j]!==i);
+    const fill=()=>{
+      const left=to.map((t,i)=>t<0?i:-1).filter(i=>i>=0);
+      if(!left.length)return true;
+      if(++steps>30000)return false;
+      let best=-1,bo=null;
+      for(const i of left){const o=opts(i);if(!bo||o.length<bo.length){best=i;bo=o}}
+      for(const j of shuffle(bo)){
+        to[best]=j;taken.add(j);
+        if(fill())return true;
+        to[best]=-1;taken.delete(j);
       }
       return false;
     };
-    if(match(pool))return {names,to:t,pins:makePins(names)};
+    if(fill())return {names,to,pins:makePins(names)};
   }
-  return {error:'Couldn\'t make pairs that keep families apart. One family is probably too big (more than half of everyone), or the fixed pairs leave no room. Make that family smaller or add more names.'};
+  return {error:'Couldn\'t make a draw that keeps families apart. One family is probably too big (more than half of everyone), or the fixed picks leave no room. Make that family smaller, add more names, or clear some fixed picks.'};
 }
 
 /* ---------- admin ---------- */
@@ -520,17 +512,22 @@ function famColor(f){const m=f.match(/\d+/);return FAM_COLORS[((m?+m[0]:f.length
 const sameFam=(a,b)=>{const f=meta.fam[norm(a)];return !!f&&meta.fam[norm(b)]===f};
 function setFix(a,b){
   const ka=norm(a);
-  const oldA=meta.fix[ka];if(oldA)delete meta.fix[norm(oldA)];
   delete meta.fix[ka];
   if(!b)return;
-  const kb=norm(b),oldB=meta.fix[kb];if(oldB)delete meta.fix[norm(oldB)];
-  meta.fix[ka]=b;meta.fix[kb]=a;
+  const kb=norm(b);
+  for(const k in meta.fix)if(norm(meta.fix[k])===kb)delete meta.fix[k];   // only one person can be fixed to give to b
+  if(meta.fix[kb]&&norm(meta.fix[kb])===ka)delete meta.fix[kb];           // no swaps: b can't also be fixed to a
+  meta.fix[ka]=b;
 }
 function cleanMeta(){
   const has=new Set(names.map(norm));
   for(const k in meta.fam)if(!has.has(k))delete meta.fam[k];
   for(const k in meta.fix)if(!has.has(k)||!has.has(norm(meta.fix[k])))delete meta.fix[k];
   for(const k in meta.fix){const f=meta.fam[k];if(f&&meta.fam[norm(meta.fix[k])]===f)delete meta.fix[k]}
+  // old two-way pairs: keep one direction only
+  for(const k in meta.fix){const back=meta.fix[norm(meta.fix[k])];if(back&&norm(back)===k)delete meta.fix[norm(meta.fix[k])]}
+  const seen=new Set();
+  for(const k in meta.fix){const t=norm(meta.fix[k]);if(seen.has(t))delete meta.fix[k];else seen.add(t)}
   for(const k of [...picked])if(!has.has(k))picked.delete(k);
 }
 
@@ -552,10 +549,10 @@ function renderList(){
     const bot=document.createElement('div');bot.className='l2';
     const f=meta.fam[k];
     if(f){const c=document.createElement('span');c.className='fam';c.style.background=famColor(f);c.textContent='👪 '+f;bot.append(c)}
-    const lab=document.createElement('label');lab.className='fixl';lab.textContent='Pair:';
-    const sel=document.createElement('select');sel.setAttribute('aria-label','Fixed pair for '+n);
+    const lab=document.createElement('label');lab.className='fixl';lab.textContent='Gives to:';
+    const sel=document.createElement('select');sel.setAttribute('aria-label','Fixed pick for '+n);
     const o0=document.createElement('option');o0.value='';o0.textContent='🎲 Random';sel.append(o0);
-    names.forEach(m=>{if(norm(m)===k||sameFam(n,m))return;const o=document.createElement('option');o.value=m;
+    names.forEach(m=>{if(norm(m)===k||sameFam(n,m)||(meta.fix[norm(m)]&&norm(meta.fix[norm(m)])===k))return;const o=document.createElement('option');o.value=m;
       o.textContent='🔗 '+m;
       if(meta.fix[k]&&norm(meta.fix[k])===norm(m))o.selected=true;sel.append(o)});
     sel.onchange=()=>{setFix(n,sel.value);saveNames();renderList();renderAdminGame()};
@@ -564,7 +561,7 @@ function renderList(){
     li.append(top,bot);ul.append(li);
   });
   const n=names.length,nf=families().length;
-  $('count').textContent=n+' names'+(nf?' · '+nf+' famil'+(nf>1?'ies':'y'):'')+(n%2&&n>2?' · odd number, so one group will have 3 people':'');
+  $('count').textContent=n+' names'+(nf?' · '+nf+' famil'+(nf>1?'ies':'y'):'')+(n>0&&n<3?' · add at least 3 names':'');
   $('changed').classList.toggle('hide',!dirty);
   $('pinNote').classList.toggle('hide',!(game&&!dirty));
   $('makeBtn').textContent=game?'🎁 Reshuffle pairs':'🎁 Make pairs and get the link';
@@ -592,6 +589,7 @@ function ruleProblems(){
     const fx=meta.fix[k];
     if(fx&&norm(fx)!==norm(y))bad++;
     if(f&&meta.fam[norm(y)]===f)bad++;
+    if(game.names.length>2&&game.to[game.to[i]]===i)bad++;
   });
   return bad;
 }
@@ -609,12 +607,12 @@ $('addForm').addEventListener('submit',e=>{
 });
 $('clearBtn').onclick=()=>{if(!names.length)return;names=[];meta={fam:{},fix:{}};picked.clear();changed()};
 $('makeBtn').onclick=()=>{
-  if(names.length<2){$('addMsg').className='msg';$('addMsg').textContent='You need at least 2 names.';return}
+  if(names.length<3){$('addMsg').className='msg';$('addMsg').textContent='You need at least 3 names.';return}
   const g=makeGame(names,meta);
   if(g.error){$('addMsg').className='msg';$('addMsg').textContent=g.error;$('addMsg').scrollIntoView({block:'center',behavior:'smooth'});return}
   setGame(g);dirty=false;renderList();renderAdminGame();
   $('addMsg').textContent='';
-  $('copyMsg').textContent='New pairs are ready ✓ Share this link.';
+  $('copyMsg').textContent='New draw is ready ✓ Share this link.';
 };
 
 // link + pairs editor (only when the game matches the name list)
@@ -642,37 +640,26 @@ function renderPairs(flash){
     row.append(g,a,sel);box.append(row);
   });
 }
-// set giver i -> new target d, keeping everyone with exactly one partner
+// set giver i -> new target d. Whoever was giving to d now gives to i's old pick,
+// so everyone still gives one gift and gets one gift.
 function changePair(i,d){
   const to=game.to.slice(),n=to.length,old=to[i];
   if(old===d)return;
-  const mutual=x=>to[to[x]]===x;
-  let touched;
-  if(mutual(i)&&mutual(d)){
-    const od=to[d];
-    to[i]=d;to[d]=i;to[old]=od;to[od]=old;
-    touched=[i,d,old,od];
-  }else{
-    const x=to.indexOf(d);
-    to[i]=d;to[x]=old;
-    touched=[i,x];
-  }
-  if(to.some((t,k)=>t===k)||new Set(to).size!==n){
-    $('pairMsg').className='msg';$('pairMsg').textContent='That change isn\'t possible (someone would get their own name). Try a different name.';
-    renderPairs();return;
-  }
+  const x=to.indexOf(d);
+  to[i]=d;to[x]=old;
+  const touched=[i,x];
+  const bad=m=>{$('pairMsg').className='msg';$('pairMsg').textContent=m;renderPairs()};
+  if(to.some((t,k)=>t===k))return bad('That change isn\'t possible: '+game.names[x]+' would get their own name. Try a different name.');
+  const swap=touched.find(k=>to[to[k]]===k);
+  if(swap!==undefined)return bad('That change would make '+game.names[swap]+' and '+game.names[to[swap]]+' get each other. Try a different name.');
   const clash=touched.find(k=>sameFam(game.names[k],game.names[to[k]]));
-  if(clash!==undefined){
-    $('pairMsg').className='msg';
-    $('pairMsg').textContent='That change would give '+game.names[clash]+' someone from their own family. Try a different name.';
-    renderPairs();return;
-  }
-  // a manual change replaces any fixed pair that no longer holds
+  if(clash!==undefined)return bad('That change would give '+game.names[clash]+' someone from their own family. Try a different name.');
+  // a manual change replaces any fixed pick that no longer holds
   touched.forEach(k=>{const fx=meta.fix[norm(game.names[k])];if(fx&&norm(game.names[to[k]])!==norm(fx))setFix(game.names[k],'')});
   saveNames();
   setGame({names:game.names,to,pins:game.pins});
   $('pairMsg').className='msg ok';
-  $('pairMsg').textContent='Updated ✓ The highlighted people\'s pairs changed. Share the new link again.';
+  $('pairMsg').textContent='Updated ✓ '+game.names[i]+' and '+game.names[x]+' swapped who they give to. Share the new link again.';
   renderList();renderAdminGame();renderPairs(touched);
   $('copyMsg').textContent='';
 }
